@@ -3,56 +3,80 @@ import matplotlib.pyplot as plt
 from scipy.stats import spearmanr
 
 pufa = pd.read_csv("pufa_2021_2025.csv",parse_dates=['date'])
-pufa['MA20']=pufa['close'].rolling(20).mean()
-pufa['MA60']=pufa['close'].rolling(60).mean()
-pufa=pufa.dropna(subset=['MA20','MA60']).reset_index(drop=True)
 
-pufa['signal'] = 0
-pufa.loc[pufa['MA20']>pufa['MA60'],'signal']=1
+#这是动量因子
+pufa['factor']=pufa['close'].shift(1)/pufa['close'].shift(10)-1
 
-pufa['position']=pufa['signal']
+# 从因子有效的位置开始回测
+pufa = pufa.dropna(subset=['factor']).reset_index(drop=True)
 
+#生成信号
+pufa['signal']=0
+pufa.loc[pufa['factor']>0,'signal']=1
 
+#仓位管理
+position = 0
+positions = []
+
+for factor in pufa['factor']:
+    if factor > 0.005:
+        position = 1
+    elif factor < -0.01:
+        position = 0
+
+    positions.append(position)
+
+pufa['position'] = positions
+
+#收益率计算
+pufa['net_value']=pufa['close']/pufa.loc[0,'close']
+
+cost_rate = 0.0013
 pufa['ret']=pufa['close'].pct_change()
-cost_rate=0.0013
 pufa['trade']=pufa['position'].diff().abs()
 pufa['cost']=pufa['trade']*cost_rate
 pufa['strategy_ret']=pufa['ret']*pufa['position'].shift(1)-pufa['cost']
 
 pufa['nav']=(1+pufa['strategy_ret']).cumprod()
-pufa['net_value']=pufa['close']/pufa['close'].loc[0]
-
 print(pufa['nav'])
 
-plt.figure(num="双均线策略净值曲线")
-plt.plot(pufa["date"],pufa["nav"],color='blue',label='strategy ret')
-plt.plot(pufa["date"],pufa["net_value"],color='red',label='keep holding')
+held = pufa['position'].shift(1).fillna(0)
 
-plt.xlabel("date")
-plt.ylabel("net value")
-plt.savefig("figure.png", dpi=300, bbox_inches="tight")
+pufa['nav_no_cost'] = (
+    1 + pufa['ret'].fillna(0) * held
+).cumprod()
 
-plt.legend()
+plt.plot(
+    pufa['date'], pufa['nav_no_cost'],
+    color='green', label='without cost'
+)
+
+plt.plot(pufa['date'], pufa['nav'],
+         color='red', label='strategy return')
+
+plt.plot(pufa['date'], pufa['net_value'],
+         color='blue', label='net value')
+
+plt.legend()  # 显示图例
 plt.show()
 
-# 均线强弱因子
-pufa['factor'] = pufa['MA20'] / pufa['MA60'] - 1
-
-# 从当天收盘到未来第 5 个交易日收盘的收益率
+# 未来 5 个交易日的收益率
 pufa['forward_ret_5'] = (
     pufa['close'].shift(-5) / pufa['close'] - 1
 )
 
-# 去掉没有因子或未来收益的数据
-valid = pufa.dropna(subset=['factor', 'forward_ret_5'])
+# 去掉因子或未来收益缺失的行
+valid = pufa[['factor', 'forward_ret_5']].dropna()
 
-# 跨日期计算相关系数
-pearson_corr = valid['factor'].corr(valid['forward_ret_5'])
-rank_corr = valid['factor'].corr(
-    valid['forward_ret_5'],
-    method='spearman'
+# Pearson：原始数值的相关性
+pearson_ic = valid['factor'].corr(valid['forward_ret_5'])
+
+# Spearman：排名的相关性，也称 Rank IC
+rank_ic, p_value = spearmanr(
+    valid['factor'],
+    valid['forward_ret_5']
 )
 
-print(f"时间序列 Pearson 相关系数：{pearson_corr:.4f}")
-print(f"时间序列 Spearman 相关系数：{rank_corr:.4f}")
-
+print(f"有效样本数：{len(valid)}")
+print(f"时间序列 Pearson IC：{pearson_ic:.4f}")
+print(f"时间序列 Rank IC：{rank_ic:.4f}")
