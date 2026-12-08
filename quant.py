@@ -5,7 +5,7 @@ from scipy.stats import spearmanr
 pufa = pd.read_csv("pufa_2021_2025.csv",parse_dates=['date'])
 
 #这是动量因子
-pufa['factor']=pufa['close'].shift(1)/pufa['close'].shift(10)-1
+pufa['factor']=pufa['close'].shift(1)/pufa['close'].shift(16)-1
 
 # 从因子有效的位置开始回测
 pufa = pufa.dropna(subset=['factor']).reset_index(drop=True)
@@ -19,10 +19,10 @@ position = 0
 positions = []
 
 for factor in pufa['factor']:
-    if factor > 0.005:
-        position = 1
-    elif factor < -0.01:
+    if factor > 0:
         position = 0
+    elif factor < -0.02:
+        position = 1
 
     positions.append(position)
 
